@@ -12715,7 +12715,7 @@ testPrimAioModuleVersionString
 	self assert: (versionString isKindOf: String)
 ! !
 
-!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'dtl 19/Dec/2022, 12:15:00 am (UTC)'!
+!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'CAP 22/Dec/2026, 1:02:34 am (UTC)'!
 testSocketExceptionEvent
 	"Close the client socket to generate an event on the server socket"
 
@@ -12724,19 +12724,18 @@ testSocketExceptionEvent
 	serverName _ '127.0.0.1'.
 	Socket initializeNetwork.
 
-	"Create the server (reader) socket"
+	"Create the server (reader) and client (writer) sockets"
 	serverTcpSocket _ Socket newTCP.
-	serverTcpSocket listenOn: port.
-
-	"Create the client (writer) socket"
 	clientTcpSocket _ Socket newTCP.
+
+	[serverTcpSocket listenOn: port.
 	clientTcpSocket connectTo: (NetNameResolver addressFromString: serverName) port: port.
 
-	"Esstablish socket connection"
-	[serverTcpSocket waitForConnectionFor: 10] fork.
+	"Establish socket connection"
+	serverTcpSocket waitForConnectionFor: 10.
 	clientTcpSocket waitForConnectionFor: 10.
 
-	["Set up a read event handler on the server socket"
+	"Set up a read event handler on the server socket"
 	sema _ Semaphore new.
 	semaIndex _ Smalltalk registerExternalObject: sema.
 	eventHandler _ AioEventHandler new.
@@ -12772,10 +12771,11 @@ testSocketExceptionEvent
 	receivedData _ serverTcpSocket receiveAvailableData.
 	(Delay forMilliseconds: 200) wait.
 "	self assert: sema isSignaled.	FIXME: no error generated; need to find a way to generate an error -dtl"
-	self deny: sema isSignaled.
-	serverTcpSocket close]
+	self deny: sema isSignaled]
 		ensure:
-			[Smalltalk unregisterExternalObject: sema.
+			[clientTcpSocket close.
+			serverTcpSocket close.
+			Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
 !AioEventHandlerTestCase methodsFor: 'tests' stamp: 'dtl 19/Dec/2022, 12:15:00 am (UTC)'!
@@ -12831,7 +12831,7 @@ testSocketExceptionEvent2
 			[Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
-!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'dtl 19/Dec/2022, 12:16:00 am (UTC)'!
+!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'CAP 22/Dec/2026, 1:02:34 am (UTC)'!
 testSocketReadableEvent
 
 	| port serverName serverTcpSocket clientTcpSocket sema semaIndex socketHandle eventHandler receivedData |
@@ -12839,19 +12839,18 @@ testSocketReadableEvent
 	serverName _ '127.0.0.1'.
 	Socket initializeNetwork.
 
-	"Create the server (reader) socket"
+	"Create the server (reader) and client (writer) sockets"
 	serverTcpSocket _ Socket newTCP.
-	serverTcpSocket listenOn: port.
-
-	"Create the client (writer) socket"
 	clientTcpSocket _ Socket newTCP.
+
+	[serverTcpSocket listenOn: port.
 	clientTcpSocket connectTo: (NetNameResolver addressFromString: serverName) port: port.
 
 	"Establish socket connection"
-	[serverTcpSocket waitForConnectionFor: 10] fork.
+	serverTcpSocket waitForConnectionFor: 10.
 	clientTcpSocket waitForConnectionFor: 10.
 
-	["Set up a read event handler on the server socket"
+	"Set up a read event handler on the server socket"
 	sema _ Semaphore new.
 	semaIndex _ Smalltalk registerExternalObject: sema.
 	eventHandler _ AioEventHandler new.
@@ -12907,15 +12906,14 @@ testSocketReadableEvent
 	self assert: sema isSignaled.
 	sema wait. "consume the signal"
 	receivedData _ serverTcpSocket receiveAvailableData.
-	self assert: 'some data to send to the socket' = receivedData.
-
-	clientTcpSocket close.
-	serverTcpSocket close]
+	self assert: 'some data to send to the socket' = receivedData]
 		ensure:
-			[Smalltalk unregisterExternalObject: sema.
+			[clientTcpSocket close.
+			serverTcpSocket close.
+			Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
-!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'dtl 19/Dec/2022, 12:16:00 am (UTC)'!
+!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'CAP 22/Dec/2026, 1:02:34 am (UTC)'!
 testSocketReadableEventWithMaskNotSet
 	"Same as testSocketReadableEvent, except that the mask bit for read events is not set,
 	so we expect to not receive the event notification. This is just a check to ensure that
@@ -12926,19 +12924,18 @@ testSocketReadableEventWithMaskNotSet
 	serverName _ '127.0.0.1'.
 	Socket initializeNetwork.
 
-	"Create the server (reader) socket"
+	"Create the server (reader) and client (writer) sockets"
 	serverTcpSocket _ Socket newTCP.
-	serverTcpSocket listenOn: port.
-
-	"Create the client (writer) socket"
 	clientTcpSocket _ Socket newTCP.
+
+	[serverTcpSocket listenOn: port.
 	clientTcpSocket connectTo: (NetNameResolver addressFromString: serverName) port: port.
 
 	"Establish socket connection"
-	[serverTcpSocket waitForConnectionFor: 10] fork.
+	serverTcpSocket waitForConnectionFor: 10.
 	clientTcpSocket waitForConnectionFor: 10.
 
-	["Set up a read event handler on the server socket"
+	"Set up a read event handler on the server socket"
 	sema _ Semaphore new.
 	semaIndex _ Smalltalk registerExternalObject: sema.
 	eventHandler _ AioEventHandler new.
@@ -12966,14 +12963,14 @@ testSocketReadableEventWithMaskNotSet
 	(Delay forMilliseconds: 200) wait.
 	self deny: sema isSignaled. "This time we should not receive a signal"
 	receivedData _ serverTcpSocket receiveAvailableData.
-	self assert: 'some data to send to the socket' = receivedData.
-	clientTcpSocket close.
-	serverTcpSocket close]
+	self assert: 'some data to send to the socket' = receivedData]
 		ensure:
-			[Smalltalk unregisterExternalObject: sema.
+			[clientTcpSocket close.
+			serverTcpSocket close.
+			Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
-!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'dtl 19/Dec/2022, 12:17:00 am (UTC)'!
+!AioEventHandlerTestCase methodsFor: 'tests' stamp: 'CAP 22/Dec/2026, 1:02:34 am (UTC)'!
 testSuspendAioForSocketReadableEvent
 
 	| port serverName serverTcpSocket clientTcpSocket sema semaIndex socketHandle eventHandler receivedData |
@@ -12981,19 +12978,18 @@ testSuspendAioForSocketReadableEvent
 	serverName _ '127.0.0.1'.
 	Socket initializeNetwork.
 
-	"Create the server (reader) socket"
+	"Create the server (reader) and client (writer) sockets"
 	serverTcpSocket _ Socket newTCP.
-	serverTcpSocket listenOn: port.
-
-	"Create the client (writer) socket"
 	clientTcpSocket _ Socket newTCP.
+
+	[serverTcpSocket listenOn: port.
 	clientTcpSocket connectTo: (NetNameResolver addressFromString: serverName) port: port.
 
 	"Establish socket connection"
-	[serverTcpSocket waitForConnectionFor: 10] fork.
+	serverTcpSocket waitForConnectionFor: 10.
 	clientTcpSocket waitForConnectionFor: 10.
 
-	["Set up a read event handler on the server socket"
+	"Set up a read event handler on the server socket"
 	sema _ Semaphore new.
 	semaIndex _ Smalltalk registerExternalObject: sema.
 	eventHandler _ AioEventHandler new.
@@ -13085,12 +13081,11 @@ testSuspendAioForSocketReadableEvent
 	self assert: 'some data to send to the socket' = receivedData.
 	self assert: sema isSignaled.
 	sema wait.
-	self deny: sema isSignaled.
-
-	clientTcpSocket close.
-	serverTcpSocket close]
+	self deny: sema isSignaled]
 		ensure:
-			[Smalltalk unregisterExternalObject: sema.
+			[clientTcpSocket close.
+			serverTcpSocket close.
+			Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
 !OSPipeTestCase methodsFor: 'private' stamp: 'dtl 28/Nov/2010, 6:05:00 pm (UTC)'!
