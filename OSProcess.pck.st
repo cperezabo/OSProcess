@@ -1,4 +1,4 @@
-'From Cuis7.9 [latest update: #8206] on 28 September 2026 at 8:34:20 am'!
+'From Cuis7.11 [latest update: #8452] on 21 December 2026 at 9:10:27 pm'!
 'Description OSProcess provides access to operating system functions, including pipes, child process creation, and control of the Squeak VM process.'!
 !provides: 'OSProcess' '1.37.0'!
 !requires: 'Network-Kernel' '1.1.0' '1.*.*'!
@@ -605,15 +605,13 @@ pruneCollection
 		ifTrue: [ self removePreviouslyRead ]
 ! !
 
-!ResettableBufferStream methodsFor: 'collections - accessing' stamp: 'dtl 23/Jul/2023, 3:51:00 pm (UTC)'!
+!ResettableBufferStream methodsFor: 'collections - accessing' stamp: 'CAP 22/Dec/2026, 12:10:01 am (UTC)'!
 removePreviouslyRead
 
-	| newReadLimit newWriteLimit |
+	| newReadLimit |
 	newReadLimit _ readLimit - position .
-	newWriteLimit _ writeLimit - position.
 	collection _ collection allButFirst: position..
 	readLimit _ newReadLimit.
-	writeLimit _ newWriteLimit.
 	position _ 0.
 ! !
 
