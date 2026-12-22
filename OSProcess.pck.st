@@ -1,4 +1,4 @@
-'From Cuis7.11 [latest update: #8452] on 23 December 2026 at 11:13:40 am'!
+'From Cuis7.11 [latest update: #8452] on 21 December 2026 at 10:27:45 pm'!
 'Description OSProcess provides access to operating system functions, including pipes, child process creation, and control of the Squeak VM process.'!
 !provides: 'OSProcess' '1.37.0'!
 !requires: 'Network-Kernel' '1.1.0' '1.*.*'!
@@ -13106,6 +13106,18 @@ testSuspendAioForSocketReadableEvent
 			Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
+!AioEventHandlerTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 1:27:06 am (UTC)'!
+expectedFailures
+	"These tests expect a regular file to be always ready for I/O, as it was when the VM
+	waited for events with select(). The VM now uses epoll on Linux, which rejects regular
+	files, so neither test gets its events. On macOS it uses kqueue, which does not report
+	a regular file as readable when it is positioned at its end, but does report it as writable."
+
+	OSProcess isUnix ifFalse: [^#()].
+	^OSProcess isUnixMac
+		ifTrue: [#(testFileReadableEvent)]
+		ifFalse: [#(testFileReadableEvent testFileWritableEvent)]! !
+
 !OSPipeTestCase methodsFor: 'private' stamp: 'dtl 28/Nov/2010, 6:05:00 pm (UTC)'!
 primTestEndOfFileFlag: aSqFileStruct
 	"Answer whether the file represented by aSqFileStruct is at end of file, as determined
@@ -13393,6 +13405,15 @@ testNonBlockingPeekBufferedPipe
 	self assert: p atEnd]
 		ensure: [p close]
 ! !
+
+!OSPipeTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 1:27:06 am (UTC)'!
+expectedFailures
+	"sqFileAtEnd() in the FilePlugin of the VM reads one character ahead, so on Linux and
+	macOS a pipe whose writer is closed answers that it is at end of file before it is read."
+
+	^OSProcess isUnix
+		ifTrue: [#(testIsAtEndOfFile)]
+		ifFalse: [#()]! !
 
 !ResettableBufferStreamTest methodsFor: 'tests' stamp: 'dtl 23/Jul/2023, 3:15:00 pm (UTC)'!
 testReadWrite
