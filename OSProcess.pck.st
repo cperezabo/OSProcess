@@ -1,8 +1,7 @@
-'From Cuis7.11 [latest update: #8452] on 21 December 2026 at 10:27:45 pm'!
+'From Cuis7.11 [latest update: #8452] on 22 December 2026 at 12:37:31 pm'!
 'Description OSProcess provides access to operating system functions, including pipes, child process creation, and control of the Squeak VM process.'!
 !provides: 'OSProcess' '1.37.0'!
 !requires: 'Network-Kernel' '1.1.0' '1.*.*'!
-!requires: 'SqueakCompatibility' '1.4.0' '1.*.*'!
 SystemOrganization addCategory: #'OSProcess-Base'!
 SystemOrganization addCategory: #'OSProcess-Mac'!
 SystemOrganization addCategory: #'OSProcess-OS2'!
@@ -13,18 +12,28 @@ SystemOrganization addCategory: #'OSProcess-AIO'!
 SystemOrganization addCategory: #'OSProcess-Tests'!
 
 
-!classDefinition: #ResettableBufferStream category: #'OSProcess-Base'!
-ReadWriteStream subclass: #ResettableBufferStream
-	instanceVariableNames: 'resetLimit'
+!classDefinition: #OSProcessFileStream category: #'OSProcess-Base'!
+ReadWriteStream subclass: #OSProcessFileStream
+	instanceVariableNames: 'rwmode'
 	classVariableNames: ''
 	poolDictionaries: ''
 	category: 'OSProcess-Base'!
-!classDefinition: 'ResettableBufferStream class' category: #'OSProcess-Base'!
-ResettableBufferStream class
+!classDefinition: 'OSProcessFileStream class' category: #'OSProcess-Base'!
+OSProcessFileStream class
+	instanceVariableNames: ''!
+
+!classDefinition: #OSProcessStandardFileStream category: #'OSProcess-Base'!
+OSProcessFileStream subclass: #OSProcessStandardFileStream
+	instanceVariableNames: 'name fileID buffer1'
+	classVariableNames: 'Registry'
+	poolDictionaries: ''
+	category: 'OSProcess-Base'!
+!classDefinition: 'OSProcessStandardFileStream class' category: #'OSProcess-Base'!
+OSProcessStandardFileStream class
 	instanceVariableNames: ''!
 
 !classDefinition: #AttachableFileStream category: #'OSProcess-Base'!
-StandardFileStream subclass: #AttachableFileStream
+OSProcessStandardFileStream subclass: #AttachableFileStream
 	instanceVariableNames: 'autoClose'
 	classVariableNames: 'UseIOHandle'
 	poolDictionaries: ''
@@ -53,6 +62,16 @@ AsyncFileReadStream subclass: #BufferedAsyncFileReadStream
 BufferedAsyncFileReadStream class
 	instanceVariableNames: ''!
 
+!classDefinition: #ResettableBufferStream category: #'OSProcess-Base'!
+ReadWriteStream subclass: #ResettableBufferStream
+	instanceVariableNames: 'resetLimit'
+	classVariableNames: ''
+	poolDictionaries: ''
+	category: 'OSProcess-Base'!
+!classDefinition: 'ResettableBufferStream class' category: #'OSProcess-Base'!
+ResettableBufferStream class
+	instanceVariableNames: ''!
+
 !classDefinition: #ExternalPipe category: #'OSProcess-Base'!
 Stream subclass: #ExternalPipe
 	instanceVariableNames: 'writer reader blocking'
@@ -74,7 +93,7 @@ OSPipe class
 	instanceVariableNames: ''!
 
 !classDefinition: #AioEventHandler category: #'OSProcess-AIO'!
-Model subclass: #AioEventHandler
+ActiveModel subclass: #AioEventHandler
 	instanceVariableNames: 'semaphore semaIndex handlerProc descriptor'
 	classVariableNames: 'AioPluginPresent'
 	poolDictionaries: ''
@@ -84,7 +103,7 @@ AioEventHandler class
 	instanceVariableNames: ''!
 
 !classDefinition: #PseudoAioEventHandler category: #'OSProcess-AIO'!
-Model subclass: #PseudoAioEventHandler
+ActiveModel subclass: #PseudoAioEventHandler
 	instanceVariableNames: 'eventGenerator'
 	classVariableNames: ''
 	poolDictionaries: ''
@@ -94,7 +113,7 @@ PseudoAioEventHandler class
 	instanceVariableNames: ''!
 
 !classDefinition: #OSProcessAccessor category: #'OSProcess-Base'!
-Model subclass: #OSProcessAccessor
+ActiveModel subclass: #OSProcessAccessor
 	instanceVariableNames: 'sessionIdentifier grimReaper canObtainSessionIdentifierFromPlugin'
 	classVariableNames: 'EmulateWin32FileLocking FileLockRegistry ThisOSProcessAccessor'
 	poolDictionaries: ''
@@ -424,9 +443,25 @@ UnixProcessTestCase class
 	instanceVariableNames: ''!
 
 
-!ResettableBufferStream commentStamp: 'dtl 7/30/2023 21:16'!
-A ResettableBufferStream can trim all previously read elements to save space in its collection. This allows a writer to add continuously to the stream as long as the stream collection is periodically trimmed by a readerthat calls pruneCollection after reading.
-!
+!OSProcessFileStream commentStamp: '<historical>'!
+I represent a Stream that accesses a FilePage from a File. One use for my instance is to access larger "virtual Strings" than can be stored contiguously in main memory. I restrict the objects stored and retrieved to be Integers or Characters. An end of file pointer terminates reading; it can be extended by writing past it, or the file can be explicitly truncated.
+	
+To use the file system for most applications, you typically create a OSProcessFileStream. This is done by sending a message to a FileDirectory (file:, oldFile:, newFile:, rename:newName:) which creates a (sub)instance of me. Accesses to the file are then done via this instance.
+
+*** On DOS, files cannot be shortened!!  ***  To overwrite a file with a shorter one, first delete the old file (FileDirectory deleteFilePath: 'Hard Disk:aFolder:dataFolder:foo') or (aFileDirectory deleteFileNamed: 'foo').  Then write your new shorter version.
+
+Usually, the active class is OSProcessStandardFileStream. But regardless of this, it is conventional to reference OSProcessFileStream in code. This allows replacing OSProcessStandardFileStream with something else (and not a real file in the host OS file system) if needed.!
+
+!OSProcessStandardFileStream commentStamp: '<historical>'!
+Provides a simple, platform-independent, interface to a file system. The instance variable rwmode, inherited from class PositionableStream, here is used to hold a Boolean -- true means opened for read-write, false means opened for read-only.  2/12/1996 sw
+
+I implement a simple read buffering scheme with the variables defined in PositionableStream (which are unused in me otherwise) in the following way:
+	collection	<ByteString> or <ByteArray>	This is the buffer.
+	position	<Integer>	The relative position in the buffer. Greater or equal to zero.
+	readLimit	<Integer>	The number of bytes buffered. Greater or equal to zero.
+Read buffering is enabled with #enableReadBuffering, disabled with #disableReadBuffering and it is enabled by default. The buffer is filled when a read attempt of an unbuffered absolute position is requested, or when a negative repositioning is made (with #position: with an argument < than the current absolute position) to an absolute position which is not buffered. In the first case, the buffer is positioned to the given absolute position. In the latter case the repositioning is made to the requested absolute position minus fourth of the buffer size. This means that further small negative repositionings won't result in buffer flushing. This is really useful when filing in code.
+The read buffer is flushed (#flushReadBuffer) whenever a write attempt is made.
+The buffer state is valid if and only if collection is not nil and position < readLimit.!
 
 !AttachableFileStream commentStamp: '<historical>'!
 I am a stream on an input or output channel provided by the underlying operating system. I behave like an ordinary file stream, except that I can attach myself to an input or output stream which has already been opened by the underlying operating system.!
@@ -442,6 +477,10 @@ BufferedAsyncFileReadStream adds output buffering behavior to an event driven fi
 A BufferedAsyncFileReadStream may be set for either blocking or nonblocking reads. When in blocking mode, a Smalltalk Process that requests a read will be blocked until data is available, but the VM will not be blocked and other Smalltalk Processes can proceed normally.
 
 Whenever data becomes available, a dataAvailableSemaphore is signalled and a #changed event is generated.!
+
+!ResettableBufferStream commentStamp: 'dtl 7/30/2023 21:16'!
+A ResettableBufferStream can trim all previously read elements to save space in its collection. This allows a writer to add continuously to the stream as long as the stream collection is periodically trimmed by a readerthat calls pruneCollection after reading.
+!
 
 !ExternalPipe commentStamp: 'dtl 3/10/2006 11:06'!
 I represent a pipe provided by the underlying operating system, such as a Unix pipe. I have a reader stream and a writer stream which behave similarly to a read-only FileStream and a writeable FileStream.
@@ -595,50 +634,1065 @@ This test case was provided by Julian Fitzell. It provides more file locking tes
 !UnixProcessTestCase commentStamp: '<historical>'!
 Unit tests for the Unix portion of OSProcess.!
 
-!ResettableBufferStream methodsFor: 'collections - accessing' stamp: 'dtl 31/Jul/2023, 1:06:00 am (UTC)'!
-pruneCollection
-	"Assume that position refers to the stream position of elements most recently
-	read from the stream, and that there wil be no further need to read those elements.
-	Remove collection elements prior to position to maintain a small collection size."
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+contents
+	"Return the contents of the receiver. Do not close or otherwise touch the receiver. Return data in whatever mode the receiver is in (e.g., binary or text)."
+	| s savePos |
+	savePos _ self position.
+	self position: 0.
+	s _ self next: self size.
+	self position: savePos.
+	^s! !
 
-	position > self resetLimit
-		ifTrue: [ self removePreviouslyRead ]
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+contentsOfEntireFile
+	"Read all of the contents of the receiver."
+
+	| s |
+	self readOnly.
+	self reset.
+	s _ self next: self size.
+	self close.
+	^s! !
+
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+next
+	(position >= readLimit and: [self atEnd])
+		ifTrue: [^nil]
+		ifFalse: [^collection at: (position _ position + 1)]! !
+
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+next: anInteger
+
+	| newCollection howManyRead increment |
+	newCollection := self collectionSpecies new: anInteger.
+	howManyRead := 0.
+	[howManyRead < anInteger] whileTrue:
+		[self atEnd ifTrue:
+			[(howManyRead + 1) to: anInteger do: [:i | newCollection at: i put: (self next)].
+			^newCollection].
+		increment := (readLimit - position) min: (anInteger - howManyRead).
+		newCollection replaceFrom: (howManyRead + 1)
+			to: (howManyRead := howManyRead + increment)
+			with: collection
+			startingAt: (position + 1).
+		position := position + increment].
+	^newCollection! !
+
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+nextPut: aByte
+	"1/31/96 sw: subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+nextPutAll: aCollection
+	"1/31/96 sw: made subclass responsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+size
+	"Answer the size of the file in characters.
+	 1/31/96 sw: made subclass responsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'testing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+atEnd
+	"Answer true if the current position is >= the end of file position.
+	 1/31/96 sw: subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'testing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+isFileStream
+	^true! !
+
+!OSProcessFileStream methodsFor: 'positioning' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+position
+	"Answer the current character position in the file.
+	 1/31/96 sw: subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'positioning' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+position: pos
+	"Set the current character position in the file to pos.
+	 1/31/96 sw: made subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'positioning' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+reset
+	"Set the current character position to the beginning of the file.
+	 1/31/96 sw: subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'positioning' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+setToEnd
+	"Set the current character position to the end of the File. The same as
+	self position: self size.  1/31/96 sw: made subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'positioning' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+skip: n
+	"Set the character position to n characters from the current position.
+	Error if not enough characters left in the file
+	1/31/96 sw: made subclassResponsibility."
+ 
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'positioning' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+truncate: pos
+	"Truncate file to pos"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'printing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+longPrintOn: aStream
+	"Do nothing, so it will print short.  Called to print the error file.  If the error was in a file operation, we can't read the contents of that file.  Just print its name instead."
 ! !
 
-!ResettableBufferStream methodsFor: 'collections - accessing' stamp: 'CAP 22/Dec/2026, 12:10:01 am (UTC)'!
-removePreviouslyRead
+!OSProcessFileStream methodsFor: 'printing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+longPrintOn: aStream limitedTo: sizeLimit indent: indent
 
-	| newReadLimit |
-	newReadLimit _ readLimit - position .
-	collection _ collection allButFirst: position..
-	readLimit _ newReadLimit.
-	position _ 0.
+	"Do nothing, so it will print short.  Called to print the error file.  If the error was in a file operation, we can't read the contents of that file.  Just print its name instead."
+
+	aStream newLine! !
+
+!OSProcessFileStream methodsFor: 'file open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+close
+	"Close this file."
+
+	self subclassResponsibility
 ! !
 
-!ResettableBufferStream methodsFor: 'accessing' stamp: 'dtl 30/Jul/2023, 5:03:00 pm (UTC)'!
-resetLimit
-	"Previously read entries will be discarded from the collection when this limit is exceeded"
+!OSProcessFileStream methodsFor: 'file open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+closed
+	"Answer true if this file is closed."
 
-	^ resetLimit ifNil: [ resetLimit _ 20000 ]
+	self subclassResponsibility
 ! !
 
-!ResettableBufferStream methodsFor: 'accessing' stamp: 'dtl 30/Jul/2023, 4:41:00 pm (UTC)'!
-resetLimit: count
+!OSProcessFileStream methodsFor: 'file open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+flush
+	"When writing, flush the current buffer out to disk."
 
-	resetLimit _ count
-
+	self subclassResponsibility
 ! !
 
-!ResettableBufferStream methodsFor: 'accessing' stamp: 'dtl 2/Jan/2024, 1:27:43 pm (UTC)'!
+!OSProcessFileStream methodsFor: 'file open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+reopen
+	"Ensure that the receiver is open, re-open it if necessary."
+	"Details: Files that were open when a snapshot occurs are no longer valid when the snapshot is resumed. This operation re-opens the file if that has happened."
+
+	self subclassResponsibility
+! !
+
+!OSProcessFileStream methodsFor: 'file modes' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+readOnly
+	"Set this file's mode to read-only."
+
+	self subclassResponsibility
+! !
+
+!OSProcessFileStream methodsFor: 'file modes' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+readWrite
+	"Set this file's mode to read-write."
+
+	self subclassResponsibility
+! !
+
+!OSProcessFileStream methodsFor: 'file modes' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+useBytes
+	"Set this file to binary mode."
+
+	self subclassResponsibility
+! !
+
+!OSProcessFileStream methodsFor: 'file modes' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+useCharacters
+	"Set this file to ascii (text) mode."
+
+	self subclassResponsibility
+! !
+
+!OSProcessFileStream methodsFor: 'file accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+localName
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'file accessing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+name
+	"Answer the name of the file for the page the receiver is streaming over.  1/31/96 sw: made subclassResponsibility"
+
+	self subclassResponsibility! !
+
+!OSProcessFileStream methodsFor: 'fileIn/Out' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+fileIn
+	"Guarantee that the receiver is readOnly before fileIn for efficiency and
+	to eliminate remote sharing conflicts."
+
+	self readOnly.
+	self fileInAnnouncing: 'Loading ', self localName.
+	Smalltalk cleanOutUndeclared.
+	Undeclared notEmpty ifTrue: [
+		('Undeclared: ', Undeclared printString) print ].
+! !
+
+!OSProcessFileStream class methodsFor: 'instance creation' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+new
+	^ self basicNew initialize! !
+
+!OSProcessFileStream class methodsFor: 'concrete classes' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+concreteStream
+	"Who should we really direct class queries to?  9/21/96 tk"
+	^ OSProcessStandardFileStream! !
+
+!OSProcessStandardFileStream methodsFor: 'open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+close
+	"Close this file."
+
+	fileID ifNotNil: [
+		collection ifNotNil: [
+			readLimit := position := 0 ].
+		self primClose: fileID.
+		self unregister.
+		fileID := nil].
+! !
+
+!OSProcessStandardFileStream methodsFor: 'open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+closed
+	"Answer true if this file is closed."
+
+	^ fileID == nil or: [ (self primSizeNoError: fileID) == nil ]
+! !
+
+!OSProcessStandardFileStream methodsFor: 'open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+ensureOpen
+	"Make sure that this file really is open."
+
+	self closed ifTrue: [^ self reopen].
+	(self primSizeNoError: fileID) ifNotNil: [^ self].
+	self reopen.
+! !
+
+!OSProcessStandardFileStream methodsFor: 'open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+open: fileName forWrite: writeMode 
+	"Open the file with the given name. If writeMode is true, allow writing, otherwise open the file in read-only mode."
+	"Changed to do a GC and retry before failing ar 3/21/98 17:25"
+	fileID _ OSProcessStandardFileStream retryWithGC: [ self primOpen: (fileName asUtf8: true) writable: writeMode ]
+					until: [ :id | id notNil ]
+					forFileNamed: fileName.
+	fileID ifNil: [^ nil].  "allows sender to detect failure"
+	name _ fileName.
+	"jmv: Register after setting name. Name is assumed to be defined for registered objects."
+	self register.
+	rwmode _ writeMode.
+	buffer1 _ String new: 1.
+	self enableReadBuffering
+! !
+
+!OSProcessStandardFileStream methodsFor: 'open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+openReadOnly
+	"Open the receiver as a read-only file.  1/31/96 sw"
+
+	^ self open: name forWrite: false! !
+
+!OSProcessStandardFileStream methodsFor: 'open/close' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+reopen
+	"Close and reopen this file. The file position is reset to zero."
+	"Details: Files that were open when a snapshot occurs are no longer valid when the snapshot is resumed. This operation re-opens the file if that has happened."
+
+	| binary |
+	binary _ self isBinary.
+	fileID ifNotNil: [
+		collection ifNotNil: [
+			position < readLimit ifTrue: [
+				self flushReadBuffer ] ].
+		self primCloseNoError: fileID ].
+	self open: name forWrite: rwmode.
+	binary ifTrue: [self binary]
+! !
+
+!OSProcessStandardFileStream methodsFor: 'properties-setting' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+isBinary
+	^ buffer1 class == ByteArray! !
+
+!OSProcessStandardFileStream methodsFor: 'properties-setting' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+isReadOnly
+
+	^ rwmode not
+! !
+
+!OSProcessStandardFileStream methodsFor: 'properties-setting' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+readOnly
+	"Make this file read-only."
+
+	rwmode _ false.
+! !
+
+!OSProcessStandardFileStream methodsFor: 'properties-setting' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+readWrite
+	"Make this file writable."
+
+	rwmode _ true.
+! !
+
+!OSProcessStandardFileStream methodsFor: 'properties-setting' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+useBytes
+	buffer1 := ByteArray new: 1.
+	collection ifNotNil: [ collection := collection asByteArray ]! !
+
+!OSProcessStandardFileStream methodsFor: 'properties-setting' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+useCharacters
+	"opposite of binary"
+	buffer1 := String new: 1.
+	collection ifNotNil: [ collection := collection asString ]! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+directory
+	"Return the directory containing this file."
+
+	^ self fileEntry parent! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+fileEntry
+	^ self fullName asFileEntry! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+fileID
+	"The contents of fileID can and will change after calling this method.
+	The sender should copy the result rather than depending on the result
+	to be immutable."
+
+	^ fileID! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+fullName
+	"Answer this file's full path name."
+
+	^ name
+! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+isDirectory
+	"Answer whether the receiver represents a directory.  For the post-transition case, uncertain what to do.  2/14/96 sw"
+	^ false! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+localName
+	^ self fileEntry name! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+name
+	"Answer this file's full path name."
+
+	^ name
+! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+peekFor: item 
+	"Answer false and do not advance if the next element is not equal to item, or if this stream is at the end.  If the next element is equal to item, then advance over it and return true"
+	| next |
+	"self atEnd ifTrue: [^ false]. -- SFStream will give nil"
+	(next _ self next) ifNil: [^ false].
+	item = next ifTrue: [^ true].
+	self skip: -1.
+	^ false! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+printOn: aStream
+	"Put a printed version of the receiver onto aStream.  1/31/96 sw"
+
+	aStream nextPutAll: self class name; nextPutAll: ': '; print: name! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+reset
+	self ensureOpen.
+	self position: 0.! !
+
+!OSProcessStandardFileStream methodsFor: 'access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+size
+	"Answer the size of the file in characters.  2/12/96 sw"
+
+	^ self primSize: fileID! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+atEnd
+	"Answer whether the receiver is at its end.  "
+	
+	collection ifNotNil: [
+		position < readLimit ifTrue: [ ^false ] ].
+	^self primAtEnd: fileID! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+basicNext
+	"Answer the next byte or character (depending on mode) from this file, or nil if at the end of the file."
+	
+	| count |
+	collection ifNotNil: [
+		position < readLimit 
+			ifFalse: [ 
+				readLimit := self primRead: fileID into: collection startingAt: 1 count: collection size.
+				position := 0.
+				readLimit = 0 ifTrue: [ ^nil ] ].
+		^collection at: (position := position + 1) ].	
+	count _ self primRead: fileID into: buffer1 startingAt: 1 count: 1.
+	^count = 1
+		ifTrue: [ buffer1 at: 1 ]! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:37:31 pm (UTC)'!
+crc16
+	"Copied from String>>crc16"
+	
+	| buffer crc |
+	self reset.
+	buffer _ String new: 2000.
+	crc _ 0.
+	[ self atEnd ] whileFalse: [
+		buffer _ self nextInto: buffer.
+		buffer do: [:c |
+			crc _ (crc bitShift: -8) bitXor: (
+			 #(	16r0000	16rC0C1	16rC181	16r0140	16rC301	16r03C0	16r0280	16rC241
+				16rC601	16r06C0	16r0780	16rC741	16r0500	16rC5C1	16rC481	16r0440
+				16rCC01	16r0CC0	16r0D80	16rCD41	16r0F00	16rCFC1	16rCE81	16r0E40
+				16r0A00	16rCAC1	16rCB81	16r0B40	16rC901	16r09C0	16r0880	16rC841
+				16rD801	16r18C0	16r1980	16rD941	16r1B00	16rDBC1	16rDA81	16r1A40
+				16r1E00	16rDEC1	16rDF81	16r1F40	16rDD01	16r1DC0	16r1C80	16rDC41
+				16r1400	16rD4C1	16rD581	16r1540	16rD701	16r17C0	16r1680	16rD641
+				16rD201	16r12C0	16r1380	16rD341	16r1100	16rD1C1	16rD081	16r1040
+				16rF001	16r30C0	16r3180	16rF141	16r3300	16rF3C1	16rF281	16r3240
+				16r3600	16rF6C1	16rF781	16r3740	16rF501	16r35C0	16r3480	16rF441
+				16r3C00	16rFCC1	16rFD81	16r3D40	16rFF01	16r3FC0	16r3E80	16rFE41
+				16rFA01	16r3AC0	16r3B80	16rFB41	16r3900	16rF9C1	16rF881	16r3840
+				16r2800	16rE8C1	16rE981	16r2940	16rEB01	16r2BC0	16r2A80	16rEA41
+				16rEE01	16r2EC0	16r2F80	16rEF41	16r2D00	16rEDC1	16rEC81	16r2C40
+				16rE401	16r24C0	16r2580	16rE541	16r2700	16rE7C1	16rE681	16r2640
+				16r2200	16rE2C1	16rE381	16r2340	16rE101	16r21C0	16r2080	16rE041
+				16rA001	16r60C0	16r6180	16rA141	16r6300	16rA3C1	16rA281	16r6240
+				16r6600	16rA6C1	16rA781	16r6740	16rA501	16r65C0	16r6480	16rA441
+				16r6C00	16rACC1	16rAD81	16r6D40	16rAF01	16r6FC0	16r6E80	16rAE41
+				16rAA01	16r6AC0	16r6B80	16rAB41	16r6900	16rA9C1	16rA881	16r6840
+				16r7800	16rB8C1	16rB981	16r7940	16rBB01	16r7BC0	16r7A80	16rBA41
+				16rBE01	16r7EC0	16r7F80	16rBF41	16r7D00	16rBDC1	16rBC81	16r7C40
+				16rB401	16r74C0	16r7580	16rB541	16r7700	16rB7C1	16rB681	16r7640
+				16r7200	16rB2C1	16rB381	16r7340	16rB101	16r71C0	16r7080	16rB041
+				16r5000	16r90C1	16r9181	16r5140	16r9301	16r53C0	16r5280	16r9241
+				16r9601	16r56C0	16r5780	16r9741	16r5500	16r95C1	16r9481	16r5440
+				16r9C01	16r5CC0	16r5D80	16r9D41	16r5F00	16r9FC1	16r9E81	16r5E40
+				16r5A00	16r9AC1	16r9B81	16r5B40	16r9901	16r59C0	16r5880	16r9841
+				16r8801	16r48C0	16r4980	16r8941	16r4B00	16r8BC1	16r8A81	16r4A40
+				16r4E00	16r8EC1	16r8F81	16r4F40	16r8D01	16r4DC0	16r4C80	16r8C41
+				16r4400	16r84C1	16r8581	16r4540	16r8701	16r47C0	16r4680	16r8641
+				16r8201	16r42C0	16r4380	16r8341	16r4100	16r81C1	16r8081	16r4040)
+			 at: ((crc bitXor: c codePoint) bitAnd: 16rFF) + 1) 
+		].
+	].
+	^crc! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+findString: string
+	"Fast version of #upToAll: to find a String in a file starting from the beginning.
+	Returns the position and also sets the position there.
+	If string is not found 0 is returned and position is unchanged."
+
+	| pos buffer count oldPos sz |
+	oldPos _ self position.
+	self reset.
+	sz _ self size.
+	pos _ 0.
+	buffer _ String new: 2000.
+	[ buffer := self nextInto: buffer.
+	(count _ buffer findString: string) > 0
+		ifTrue: ["Found the string part way into buffer"
+			self position: pos.
+			self next: count - 1.
+			^self position ].
+	pos _ ((pos + 2000 - string size) min: sz).
+	self position: pos.
+	pos = sz] whileFalse.
+	"Never found it, and hit end of file"
+	self position: oldPos.
+	^0! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+findStringFromEnd: string
+	"Fast version to find a String in a file starting from the end.
+	Returns the position and also sets the position there.
+	If string is not found 0 is returned and position is unchanged."
+
+	| pos buffer count oldPos |
+	oldPos _ self position.
+	self setToEnd.
+	pos _ self position.
+	[ pos _ ((pos - 2000 + string size) max: 0).  "the [+ string size] allows for the case where the end of the search string is at the beginning of the current buffer"
+	self position: pos.
+	buffer _ self next: 2000.
+	(count _ buffer findString: string) > 0
+		ifTrue: ["Found the string part way into buffer"
+			self position: pos.
+			self next: count-1.  "use next instead of position:, so that CrLfFileStream can do its magic if it is being used"
+			^self position].
+	pos = 0] whileFalse.
+	"Never found it, and hit beginning of file"
+	self position: oldPos.
+	^0! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+flush
+	"Flush pending changes"
+	^self primFlush: fileID! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+next
+	"Answer the next byte from this file, or nil if at the end of the file."
+
+	^ self basicNext! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+next: n
+	"Return a string with the next n characters of the filestream in it.  1/31/96 sw"
+	^ self nextInto: (self collectionSpecies new: n)! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+next: n into: aString startingAt: startIndex
+	"Read n bytes into the given string.
+	Return aString or a partial copy if less than
+	n elements have been read."
+	
+	| count  newN newStartIndex |
+	collection 
+		ifNil: [ 
+			newN := n.
+			newStartIndex := startIndex ]
+		ifNotNil: [
+			aString class isBytes 
+				ifFalse: [ 
+					position < readLimit ifTrue: [ self flushReadBuffer ].
+					newN := n.
+					newStartIndex := startIndex ]
+				ifTrue: [
+					| available |
+					(available := readLimit - position) > 0 
+						ifFalse: [ available := 0 ]
+						ifTrue: [
+							| bufferedCount |
+							bufferedCount := n min: available.
+							aString
+								replaceFrom: startIndex
+								to: startIndex + bufferedCount - 1
+								with: collection
+								startingAt: position + 1.
+							position := position + bufferedCount.
+							bufferedCount = n ifTrue: [ ^aString ] ].
+					newN := n - available.
+					newStartIndex := startIndex + available ] ].
+	count := self primRead: fileID into: aString
+				startingAt: newStartIndex count: newN.
+	count = newN
+		ifTrue:[ ^aString ]
+		ifFalse:[ ^aString copyFrom: 1 to: newStartIndex + count - 1 ]! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+next: anInteger putAll: aString startingAt: startIndex
+	"Store the next anInteger elements from the given collection."
+	rwmode ifFalse: [^ self error: 'Cannot write a read-only file'].
+	collection ifNotNil: [
+		position < readLimit ifTrue: [ self flushReadBuffer ] ].	
+	self primWrite: fileID from: aString startingAt: startIndex count: anInteger.
+	^aString! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+nextPut: char
+	"Write the given byte or character (depending on mode) to this file."
+
+	rwmode ifFalse: [^ self error: 'Cannot write a read-only file'].
+	collection ifNotNil: [ 
+		position < readLimit ifTrue: [ self flushReadBuffer ] ].
+	buffer1 at: 1 put: char.
+	self primWrite: fileID from: buffer1 startingAt: 1 count: 1.
+	^ char
+! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+nextPutAll: aString
+	"Write all the characters of the given string to this file."
+
+	rwmode ifFalse: [^ self error: 'Cannot write a read-only file'].
+	collection ifNotNil: [ 
+		position < readLimit ifTrue: [ self flushReadBuffer ] ].
+	self primWrite: fileID from: aString startingAt: 1 count: aString basicSize.
+	^ aString
+! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+nextWordsInto: aBitmap
+	"Note: The file primitives automatically adjust for word based objects."
+
+	self next: aBitmap basicSize into: aBitmap startingAt: 1.
+	aBitmap restoreEndianness.
+	^ aBitmap! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:37:31 pm (UTC)'!
+padToEndIfCantTruncate
+	"Only makes sense for file streams with existing content.
+	On file systems that don't support truncating this is needed.
+	If truncating is supported, try that first"
+
+	"On the Mac, files do not truncate.  One can delete the old file and write a new one, but sometime deletion fails (file still open? file stale?).  This is a sad compromise.  Just let the file be the same length but pad it with a harmless character."
+
+	| pad |
+	self atEnd ifTrue: [^ self].
+	self truncate.
+	self atEnd ifTrue: [^ self].
+	pad := self isBinary 
+		ifTrue: [Character space codePoint]
+		ifFalse: [Character space ].
+	self nextPutAll: (self collectionSpecies new: ((self size - self position) min: 20000) 
+							withAll: pad)! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+peek
+	"Answer what would be returned if the message next were sent to the receiver. If the receiver is at the end, answer nil.  "
+	| next |
+	position < readLimit ifTrue: [
+		^collection at: position+1 ].
+	self atEnd ifTrue: [^ nil].
+	next _ self basicNext.
+	self position: self position - 1.
+	^ next! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+peekLast
+	"Return that item just put at the end of the stream"
+
+	^ buffer1 size > 0 
+		ifTrue: [buffer1 last]
+		ifFalse: [nil]
+! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+position
+	"Return the receiver's current file position.  2/12/96 sw"
+
+	collection ifNotNil: [
+		position < readLimit ifTrue: [
+			^(self primGetPosition: fileID) - readLimit + position ] ].
+	^self primGetPosition: fileID! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+position: pos
+	"Set the receiver's position as indicated.  2/12/96 sw"
+
+	collection ifNotNil: [
+		position < readLimit ifTrue: [
+			| newPosition |
+			newPosition := pos - (self primGetPosition: fileID) + readLimit.
+			newPosition < 0 ifTrue: [
+					| offsetPos |
+					self primSetPosition: fileID to: (offsetPos := pos - (collection size // 4) max: 0).
+					readLimit := self primRead: fileID into: collection startingAt: 1 count: collection size.
+					position := pos - offsetPos.
+					^self ].
+			newPosition < readLimit 
+				ifTrue: [
+					position := newPosition.
+					^self ]
+				ifFalse: [
+					readLimit := position := 0 ] ] ].
+	^self primSetPosition: fileID to: pos! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+readInto: byteArray startingAt: startIndex count: count
+	"Read into the given array as specified, and return the count
+	actually transferred.  index and count are in units of bytes or
+	longs depending on whether the array is Bitmap, String or ByteArray"
+	
+	^(self next: count into: byteArray startingAt: startIndex) size - startIndex + 1
+! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+setToEnd
+	"Set the position of the receiver to the end of file.  1/31/96 sw"
+
+	self position: self size! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+skip: n
+	"Set the character position to n characters from the current position.
+	Error if not enough characters left in the file.  1/31/96 sw"
+
+	collection ifNotNil: [
+		position < readLimit ifTrue: [
+			| newPosition |
+			((newPosition := position + n) >= 0 and: [ newPosition < readLimit ])
+				ifTrue: [ 
+					position := newPosition.
+					^self ] ] ].
+	self position: self position + n! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+truncate
+	"Truncate to zero"
+
+	^ self truncate: 0! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+truncate: pos
+	"Truncate to this position"
+
+	self position: pos.
+	^self primTruncate: fileID to: pos! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+upTo: delimiter delimiterIsTerminator: delimiterIsTerminator
+	"See comment at PositionableStream.
+	Fast version to speed up nextChunk"
+
+	| pos buffer count skipSeparator tryAgain |
+	skipSeparator _ delimiterIsTerminator ifTrue: [0] ifFalse: [1].
+	collection ifNotNil: [
+		(position < readLimit and: [
+			(pos _ collection indexOf: delimiter startingAt: position + 1) <= readLimit and: [
+				pos > 0 ] ]) ifTrue: [
+					^ collection copyFrom: position + 1 to: (position _ pos) - skipSeparator ] ].
+
+	pos _ self position.
+	buffer _ self next: 2000.
+	(count _ buffer indexOf: delimiter) > 0 ifTrue: [
+		"Found the delimiter part way into buffer"
+		self position: pos + count.
+		^ buffer copyFrom: 1 to: count - skipSeparator].
+
+	self atEnd ifTrue: [
+		"Never found it, and hit end of file"
+		^ delimiterIsTerminator ifTrue: [self position: pos. nil] ifFalse: [buffer]].
+
+	"Never found it, but there's more..."
+	tryAgain _ self upTo: delimiter delimiterIsTerminator: delimiterIsTerminator.
+	tryAgain ifNil: [
+		self position: pos.
+		^ nil ].
+	^ buffer, tryAgain.! !
+
+!OSProcessStandardFileStream methodsFor: 'read, write, position' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
 upToEnd
 	"Answer a subcollection from the current access position through the last element of the receiver."
-	
-	"Copied from Squeak PositionableStream>>upToEnd which is not currently implemented in Cuis"
 
-	| newStream |
-	newStream := WriteStream on: (self collectionSpecies new: 100).
-	[self atEnd] whileFalse: [ newStream nextPut: self next ].
-	^ newStream contents! !
+	^self collectionSpecies streamContents: [ :newStream |
+		| next |
+		[ (next := self next) == nil ] whileFalse: [
+			newStream nextPut: next ] ]! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primAtEnd: id
+	"Answer true if the file position is at the end of the file."
+
+	<primitive: 'primitiveFileAtEnd' module: 'FilePlugin'>
+	self primitiveFailed
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primClose: id
+	"Close this file."
+
+	<primitive: 'primitiveFileClose' module: 'FilePlugin'>
+	self primitiveFailed
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primCloseNoError: id
+	"Close this file. Don't raise an error if the primitive fails."
+
+	<primitive: 'primitiveFileClose' module: 'FilePlugin'>
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primFlush: id
+	"Flush pending changes to the disk"
+	| p |
+	<primitive: 'primitiveFileFlush' module: 'FilePlugin'>
+	"In some OS's seeking to 0 and back will do a flush"
+	p _ self position.
+	self position: 0; position: p! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primGetPosition: id
+	"Get this files current position."
+
+	<primitive: 'primitiveFileGetPosition' module: 'FilePlugin'>
+	self primitiveFailed
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primOpen: fileNameAsUTF8 writable: writableFlag
+	"Open a file of the given name, and return the file ID obtained.
+	If writableFlag is true, then
+		if there is none with this name, then create one
+		else prepare to overwrite the existing from the beginning
+	otherwise
+		if the file exists, open it read-only
+		else return nil"
+
+	<primitive: 'primitiveFileOpen' module: 'FilePlugin'>
+	^ nil
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primRead: id into: byteArray startingAt: startIndex count: count
+	"Read up to count bytes of data from this file into the given string or byte array starting at the given index. Answer the number of bytes actually read."
+
+	<primitive: 'primitiveFileRead' module: 'FilePlugin'>
+	self closed ifTrue: [^ self error: 'File is closed'].
+	self error: 'File read failed'.
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primSetPosition: id to: anInteger
+	"Set this file to the given position."
+
+	<primitive: 'primitiveFileSetPosition' module: 'FilePlugin'>
+	self primitiveFailed
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primSize: id
+	"Answer the size of this file."
+
+	<primitive: 'primitiveFileSize' module: 'FilePlugin'>
+	self primitiveFailed
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primSizeNoError: id
+	"Answer the size of this file. Answer nil if the primitive fails; this indicates that the file handle has become stale."
+
+	<primitive: 'primitiveFileSize' module: 'FilePlugin'>
+	^ nil
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primTruncate: id to: anInteger
+	"Truncate this file to the given position."
+
+	<primitive: 'primitiveFileTruncate' module: 'FilePlugin'>
+	self primitiveFailed
+! !
+
+!OSProcessStandardFileStream methodsFor: 'primitives' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+primWrite: id from: stringOrByteArray startingAt: startIndex count: count
+	"Write count bytes onto this file from the given string or byte array starting at the given index. Answer the number of bytes written."
+
+	<primitive: 'primitiveFileWrite' module: 'FilePlugin'>
+	(FileWriteError fileName: name)
+		signal: (self closed
+			ifTrue: [ 'File [', name, '] is closed' ]
+			ifFalse: [ 'File [', name, '] write failed' ])! !
+
+!OSProcessStandardFileStream methodsFor: 'registry' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+register
+	^self class register: self! !
+
+!OSProcessStandardFileStream methodsFor: 'registry' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+unregister
+	^self class unregister: self! !
+
+!OSProcessStandardFileStream methodsFor: 'finalization' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+actAsExecutor
+	super actAsExecutor.
+	name := nil.! !
+
+!OSProcessStandardFileStream methodsFor: 'finalization' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+finalize
+	self primCloseNoError: fileID.! !
+
+!OSProcessStandardFileStream methodsFor: 'private' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+collectionSpecies
+	"Answer the species of collection into which the receiver can stream.
+	This is ByteArray or String, depending on the mode."
+	
+	^buffer1 species! !
+
+!OSProcessStandardFileStream methodsFor: 'private' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+disableReadBuffering
+
+	collection ifNotNil: [
+		position < readLimit
+			ifTrue: [
+				| currentPosition |
+				currentPosition := self position.
+				collection := readLimit := position := nil.
+				self position: currentPosition ]
+			ifFalse: [
+				collection := readLimit := position := nil ] ]
+		! !
+
+!OSProcessStandardFileStream methodsFor: 'private' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+enableReadBuffering
+
+	collection ifNil: [
+		buffer1 ifNotNil: [
+			collection := self collectionSpecies new: 2048 ] ].
+	readLimit := position := 0! !
+
+!OSProcessStandardFileStream methodsFor: 'private' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+flushReadBuffer
+
+	collection ifNotNil: [
+		position < readLimit ifTrue: [
+			| currentPosition |
+			currentPosition := self position.
+			position := readLimit := 0.
+			self primSetPosition: fileID to: currentPosition ] ]! !
+
+!OSProcessStandardFileStream methodsFor: 'printing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+storeOn: aStream
+	"A file can't be serialized"
+
+	^ self printOn: aStream! !
+
+!OSProcessStandardFileStream methodsFor: 'testing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+atEndOfFile
+	"Answer whether the receiver is at its end based on the result of
+	the last read operation. This uses feof() to test the underlying file
+	stream status, and can be used as an alternative to #atEnd, which
+	does not properly report end of file status for an OSPipe."
+
+	^ fileID isNil or: [OSProcess accessor isAtEndOfFile: fileID]
+! !
+
+!OSProcessStandardFileStream methodsFor: 'testing' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+isPipe
+
+	^ false
+! !
+
+!OSProcessStandardFileStream class methodsFor: 'file creation' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+crc16OfFileNamed: fileName
+	"
+	OSProcessStandardFileStream crc16OfFileNamed: 'cursor.jpeg'
+	OSProcessStandardFileStream crc16OfFileNamed: 'deafultPID.txt'
+	"
+
+	^[fileName asFileEntry readStreamDo: [ :stream |
+		stream crc16 ]]
+			on: FileDoesNotExistException do: nil! !
+
+!OSProcessStandardFileStream class methodsFor: 'registry' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+register: anObject
+	
+	^self registry add: anObject! !
+
+!OSProcessStandardFileStream class methodsFor: 'registry' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+registry
+	
+	^Registry ifNil: [ Registry := FinalizationRegistry new ]! !
+
+!OSProcessStandardFileStream class methodsFor: 'registry' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+retryWithGC: execBlock until: testBlock forFileNamed: fullName
+	"Re-implemented to only force GC if a file with the given name exists"
+	| blockValue foundIt |
+	blockValue := execBlock value.
+	(testBlock value: blockValue) ifTrue:[^blockValue].
+	"See if we have a file with the given name"
+	foundIt _ self registry keys "hold on strongly for now" 
+		anySatisfy:[:file| file name sameAs: fullName].
+	foundIt ifFalse:[^blockValue].
+	Smalltalk garbageCollectMost.
+	blockValue := execBlock value.
+	(testBlock value: blockValue) ifTrue:[^blockValue].
+	Smalltalk garbageCollect.
+	^execBlock value.! !
+
+!OSProcessStandardFileStream class methodsFor: 'registry' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+unregister: anObject
+	
+	^self registry remove: anObject ifAbsent: nil! !
+
+!OSProcessStandardFileStream class methodsFor: 'error handling' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+fileDoesNotExistUserHandling: fullFileName
+
+	| selection newName |
+	selection _ (PopUpMenu labels:
+'create a new file
+choose another name
+cancel')
+			startUpWithCaption: fullFileName asFileEntry name, '
+does not exist.'.
+	selection = 1 ifTrue:
+		[^ self new open: fullFileName forWrite: true].
+	selection = 2 ifTrue:
+		[ newName _ self request: 'Enter a new file name'
+						initialAnswer:  fullFileName.
+		^ FileIOAccessor default privateWriteableFile: newName asFileEntry ].
+	self halt! !
+
+!OSProcessStandardFileStream class methodsFor: 'error handling' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+fileExistsUserHandling: fullFileName
+	| dir localName choice newName entry |
+	entry _ fullFileName asFileEntry.
+	dir _ entry parent.
+	localName _ entry name.
+	choice _ (PopUpMenu
+		labels:
+'overwrite that file\choose another name\cancel' withNewLines)
+		startUpWithCaption: localName, '
+already exists.'.
+
+	choice = 1 ifTrue: [
+		dir removeKey: localName
+			ifAbsent: [self error: 'Could not delete the old version of that file'].
+		^ self new open: fullFileName forWrite: true].
+
+	choice = 2 ifTrue: [
+		newName _ self request: 'Enter a new file name' initialAnswer: fullFileName.
+		^ FileIOAccessor default privateNewFile: newName asFileEntry ].
+
+	self error: 'Please close this to abort file opening'! !
+
+!OSProcessStandardFileStream class methodsFor: 'error handling' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+readOnlyFileDoesNotExistUserHandling: fullFileName
+
+	| dir files choices selection newName fileName |
+	dir _ fullFileName asFileEntry parent.
+	files _ dir fileNames.
+	fileName _ fullFileName asFileEntry name.
+	choices _ fileName correctAgainst: files.
+	choices add: 'Choose another name'.
+	choices add: 'Cancel'.
+	selection _ (PopUpMenu labelArray: choices lines: (Array with: 5) )
+		startUpWithCaption: fullFileName asFileEntry name, '
+does not exist.'.
+	selection = choices size ifTrue:["cancel" ^ nil "should we raise another exception here?"].
+	selection < (choices size - 1) ifTrue: [
+		newName _ (dir pathName , '/', (choices at: selection))].
+	selection = (choices size - 1) ifTrue: [
+		newName _ self request: 'Enter a new file name' initialAnswer: fileName.
+		"If Cancel was pressed, no file should be opened - Hernan"
+		newName isEmpty ifTrue: [ ^nil ]].
+	newName = '' ifFalse: [^ FileIOAccessor default privateReadOnlyFile: newName asFileEntry ].
+	^ self error: 'Could not open a file'! !
+
+!OSProcessStandardFileStream class methodsFor: 'cached state access' stamp: 'CAP 22/Dec/2026, 3:34:32 pm (UTC)'!
+releaseClassCachedState
+
+	Registry ifNotNil: [
+		"Make the best effort to empty the registry.
+		Only keep files that are still open have references from some object."
+		Registry isEmpty ifFalse: [
+			Smalltalk garbageCollectMost.
+			Registry isEmpty ifFalse: [
+				Smalltalk garbageCollect.
+				Registry isEmpty ifFalse: [
+					Registry finalizeValues ]]].
+
+		"No open files. Can nil the Registry."
+		Registry isEmpty ifTrue: [
+			Registry _ nil ]
+	]! !
 
 !AttachableFileStream methodsFor: 'converting' stamp: 'dtl 20/Aug/2022, 5:00:00 am (UTC)'!
 asAsyncFileReadStream
@@ -1384,6 +2438,51 @@ stdIn
 	^ super stdIn
 ! !
 
+!ResettableBufferStream methodsFor: 'collections - accessing' stamp: 'dtl 31/Jul/2023, 1:06:00 am (UTC)'!
+pruneCollection
+	"Assume that position refers to the stream position of elements most recently
+	read from the stream, and that there wil be no further need to read those elements.
+	Remove collection elements prior to position to maintain a small collection size."
+
+	position > self resetLimit
+		ifTrue: [ self removePreviouslyRead ]
+! !
+
+!ResettableBufferStream methodsFor: 'collections - accessing' stamp: 'CAP 22/Dec/2026, 12:10:01 am (UTC)'!
+removePreviouslyRead
+
+	| newReadLimit |
+	newReadLimit _ readLimit - position .
+	collection _ collection allButFirst: position..
+	readLimit _ newReadLimit.
+	position _ 0.
+! !
+
+!ResettableBufferStream methodsFor: 'accessing' stamp: 'dtl 30/Jul/2023, 5:03:00 pm (UTC)'!
+resetLimit
+	"Previously read entries will be discarded from the collection when this limit is exceeded"
+
+	^ resetLimit ifNil: [ resetLimit _ 20000 ]
+! !
+
+!ResettableBufferStream methodsFor: 'accessing' stamp: 'dtl 30/Jul/2023, 4:41:00 pm (UTC)'!
+resetLimit: count
+
+	resetLimit _ count
+
+! !
+
+!ResettableBufferStream methodsFor: 'accessing' stamp: 'dtl 2/Jan/2024, 1:27:43 pm (UTC)'!
+upToEnd
+	"Answer a subcollection from the current access position through the last element of the receiver."
+	
+	"Copied from Squeak PositionableStream>>upToEnd which is not currently implemented in Cuis"
+
+	| newStream |
+	newStream := WriteStream on: (self collectionSpecies new: 100).
+	[self atEnd] whileFalse: [ newStream nextPut: self next ].
+	^ newStream contents! !
+
 !ExternalPipe methodsFor: 'printing' stamp: 'dtl 2/Apr/2006, 3:40:00 pm (UTC)'!
 printOn: aStream
 	"The implementation of Stream>>printOn: has bad side effects when used
@@ -1822,7 +2921,7 @@ close
 	p ifNotNil: [p terminate] "p may be the active process, do this last"
 ! !
 
-!AioEventHandler methodsFor: 'initialize-release' stamp: 'dtl 5/Jul/2003, 1:15:00 pm (UTC)'!
+!AioEventHandler methodsFor: 'initialize-release' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 for: aSocketOrFileStream
 	"Answer an event handler for any kind of IO stream that can be associated
 	with an OS handle for aio events. Currently, subclasses of FileStream and
@@ -1830,11 +2929,11 @@ for: aSocketOrFileStream
 
 	(aSocketOrFileStream isKindOf: Socket)
 		ifTrue: [^ self forSocket: aSocketOrFileStream].
-	(aSocketOrFileStream isKindOf: FileStream)
+	(aSocketOrFileStream isKindOf: OSProcessFileStream)
 		ifTrue: [^ self forFileStream: aSocketOrFileStream].
 	self error: 'expected a FileStream or Socket subclass'! !
 
-!AioEventHandler methodsFor: 'initialize-release' stamp: 'dtl 5/Jul/2003, 3:03:00 pm (UTC)'!
+!AioEventHandler methodsFor: 'initialize-release' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 for: aSocketOrFileStream exceptions: exceptionEventFlag readEvents: readEventFlag writeEvents: writeEventFlag
 	"Answer an event handler for any kind of IO stream that can be associated
 	with an OS handle for aio events. Currently, subclasses of FileStream and
@@ -1845,7 +2944,7 @@ for: aSocketOrFileStream exceptions: exceptionEventFlag readEvents: readEventFla
 					exceptions: exceptionEventFlag
 					readEvents: readEventFlag
 					writeEvents: writeEventFlag].
-	(aSocketOrFileStream isKindOf: FileStream)
+	(aSocketOrFileStream isKindOf: OSProcessFileStream)
 		ifTrue: [^ self forFileStream: aSocketOrFileStream
 					exceptions: exceptionEventFlag
 					readEvents: readEventFlag
@@ -6078,7 +7177,7 @@ close
 	self handler removeDependent: self
 ! !
 
-!AioEventHandlerExample methodsFor: 'updating' stamp: 'dtl 24/Feb/2013, 2:22:00 pm (UTC)'!
+!AioEventHandlerExample methodsFor: 'updating' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 getAvailableData
 	"Obtain all available data from ioStream. For a FileStream, keep reading until
 	a line terminator is reached. This allows use with a FileStream that has not been
@@ -6086,7 +7185,7 @@ getAvailableData
 
 	| ws c buffer n |
 	buffer _ String new: 4000.
-	(self ioStream isKindOf: FileStream)
+	(self ioStream isKindOf: OSProcessFileStream)
 		ifTrue:
 			[ws _ WriteStream on: String new.
 			[c _ ioStream next.
@@ -6153,7 +7252,7 @@ osPipeExample
 			^ aio handler close]
 ! !
 
-!AioEventHandlerExample class methodsFor: 'examples' stamp: 'dtl 4/Sep/2003, 10:22:00 am (UTC)'!
+!AioEventHandlerExample class methodsFor: 'examples' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 showTtyOnTranscript: ttyName
 	"Enter lines on /dev/tty, and watch them show up on the Transcript. Normally,
 	/dev/tty corresponds to standard input for the Squeak process, so if you have
@@ -6167,7 +7266,7 @@ showTtyOnTranscript: ttyName
 	"self showTtyOnTranscript: '/dev/tty'"
 
 	| inputStream handler example |
-	inputStream _ FileStream readOnlyFileNamed: '/dev/tty'.
+	inputStream _ OSProcessFileStream readOnlyFileNamed: '/dev/tty'.
 	handler _ AioEventHandler for: inputStream
 				exceptions: true
 				readEvents: true
@@ -6505,7 +7604,7 @@ accessor
 	^ self thisOSProcess ifNotNil: [ :osp | osp processAccessor ]
 ! !
 
-!OSProcess class methodsFor: 'sUnit' stamp: 'dtl 16/Jan/2018, 2:08:41 am (UTC)'!
+!OSProcess class methodsFor: 'sUnit' stamp: 'CAP 22/Dec/2026, 3:34:54 pm (UTC)'!
 allTestResults
 	"Run all available sUnit tests and save the results in a file named
 	'OSProcessTestResults-<platform>.txt'. Display results on the Transcript as
@@ -6544,7 +7643,7 @@ allTestResults
 			testCase allTestSelectors
 				do: [:testSelector |
 					OSProcess thisOSProcess stdOut nextPutAll:
-						testCase name, '>>',testSelector, String lf; flush.
+						testCase name, '>>',testSelector, String lfString; flush.
 					resultString _ (testSelector
 								-> ([result _ (testCase selector: testSelector) run.
 									result hasPassed
@@ -6560,7 +7659,7 @@ allTestResults
 			Transcript show: 'one or more problems were found, see results file'; cr]
 		ifFalse: [writeStream nextPutAll: 'all tests completed without problems'; cr.
 			Transcript show: 'all tests completed without problems'; cr].
-	results _ writeStream contents copyReplaceAll: String cr with: String lf.
+	results _ writeStream contents copyReplaceAll: String crString with: String lfString.
 	fs nextPutAll: results]
 		ensure: [fs close].
 	Transcript show: 'tests results have been saved in a file named ''' , resultsFileName , ''''; cr.
@@ -7171,29 +8270,29 @@ fileExists: path
 			ifFalse: [ (Smalltalk at: #FileDirectory) default fileExists: path ]]
 ! !
 
-!OSProcess class methodsFor: 'compatibility' stamp: 'dtl 9/Feb/2019, 3:02:00 am (UTC)'!
+!OSProcess class methodsFor: 'compatibility' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 fileNamed: path
 	^ self useFileMan
 		ifTrue: [ | entry |
 			entry _ ((Smalltalk at: #FileEntry) perform: #withPathName: with: path) assureExistence.
 			entry fileAccessor privateWriteableFile: entry]
-		ifFalse: [ FileStream fileNamed: path ]
+		ifFalse: [ (Smalltalk at: #FileStream) fileNamed: path ]
 ! !
 
-!OSProcess class methodsFor: 'compatibility' stamp: 'dtl 9/Feb/2019, 3:02:00 am (UTC)'!
+!OSProcess class methodsFor: 'compatibility' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 newFileNamed: path
 	^ self useFileMan
 		ifTrue: [ ((Smalltalk at: #FileEntry) perform: #withPathName: with: path) writeStream ]
-		ifFalse: [ FileStream fileNamed: path ]
+		ifFalse: [ (Smalltalk at: #FileStream) fileNamed: path ]
 ! !
 
-!OSProcess class methodsFor: 'compatibility' stamp: 'dtl 9/Feb/2019, 3:02:00 am (UTC)'!
+!OSProcess class methodsFor: 'compatibility' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 oldFileNamed: path
 	^ self useFileMan
 		ifTrue: [ | entry |
 			entry _ (Smalltalk at: #FileEntry) perform: #withPathName: with: path.
 			entry fileAccessor privateWriteableFile: entry]
-		ifFalse: [ FileStream fileNamed: path ]
+		ifFalse: [ (Smalltalk at: #FileStream) fileNamed: path ]
 ! !
 
 !OSProcess class methodsFor: 'compatibility' stamp: 'dtl 15/Jan/2018, 1:04:06 pm (UTC)'!
@@ -7206,13 +8305,13 @@ pathSeparator
 			ifFalse: [(Smalltalk at: #FileDirectory) slash]]
 ! !
 
-!OSProcess class methodsFor: 'compatibility' stamp: 'dtl 9/Feb/2019, 3:02:00 am (UTC)'!
+!OSProcess class methodsFor: 'compatibility' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 readOnlyFileNamed: path
 	^ self useFileMan
 		ifTrue: [ | entry |
 			entry _ (Smalltalk at: #FileEntry) perform: #withPathName: with: path.
 			entry fileAccessor privateReadOnlyFile: entry]
-		ifFalse: [ FileStream readOnlyFileNamed: path ]
+		ifFalse: [ (Smalltalk at: #FileStream) readOnlyFileNamed: path ]
 ! !
 
 !OSProcess class methodsFor: 'compatibility' stamp: 'dtl 21/Mar/2020, 3:37:00 pm (UTC)'!
@@ -7230,7 +8329,7 @@ saveChangesInFileNamed: aString
 				ifTrue: [Smalltalk saveChangesInFileNamed: aString].
 			(Smalltalk classNamed: #SmalltalkImage) current perform: #saveChangesInFileNamed: with: aString]! !
 
-!OSProcess class methodsFor: 'utility - sysconf' stamp: 'dtl 18/Oct/2020, 4:11:00 pm (UTC)'!
+!OSProcess class methodsFor: 'utility - sysconf' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 confnameTokens: tokenPrefix
 	"Find the cpp macro definitions corresponding to tokenPrefix in system header files.
 	Assumptions: Running on a gnu-linux platform with system configuration parameters
@@ -7238,7 +8337,7 @@ confnameTokens: tokenPrefix
 
 	| include names |
 	include _ '/usr/include/bits/confname.h'.
-	names _ ( OSProcess outputOf: 'grep ', tokenPrefix, ' ', include, ' | grep #define' ) findTokens: String lf.
+	names _ ( OSProcess outputOf: 'grep ', tokenPrefix, ' ', include, ' | grep #define' ) findTokens: String lfString.
 	^names collect: [:e |  (e findTokens: String tab, String space) second.].
 ! !
 
@@ -9915,7 +11014,7 @@ stdOut
 	^ self thisOSProcess stdOut
 ! !
 
-!UnixProcess class methodsFor: 'examples' stamp: 'dtl 24/Feb/2013, 2:26:00 pm (UTC)'!
+!UnixProcess class methodsFor: 'examples' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 backgroundProcessInHeadlessSqueak
 	"Demonstrate running a ''batch job'' in a low priority background Squeak,
 	with output written to an OSPipe. This Squeak image reads data from the
@@ -9937,7 +11036,7 @@ backgroundProcessInHeadlessSqueak
 					, ' bottle' , (i = 1 ifTrue: [''] ifFalse: ['s'])].
 		(99 to: 1 by: -1) do: [:count | pipe nextPutAll:
 			(beers value: count) , ' of beer on the wall, '
-			, (beers value: count) , ' of beer' , String cr
+			, (beers value: count) , ' of beer' , String crString
 			, 'take one down and pass it around, '
 			, (beers value: count - 1) , ' of beer on the wall'; cr].
 		pipe close].
@@ -10683,7 +11782,7 @@ saveImageInBackground
 	^ self saveImageInBackground: self uniqueNameForSavedImage nice: false
 ! !
 
-!UnixProcess class methodsFor: 'utility - image save' stamp: 'dtl 21/Jan/2018, 12:24:18 am (UTC)'!
+!UnixProcess class methodsFor: 'utility - image save' stamp: 'CAP 22/Dec/2026, 3:34:49 pm (UTC)'!
 saveImageInBackground: savedImageName nice: niceFlag
 	"When Squeak is used as a server it is sometimes desirable to periodically
 	save image snapshots. This method forks a headless Squeak to perform a
@@ -10702,7 +11801,7 @@ saveImageInBackground: savedImageName nice: niceFlag
 		(niceFlag notNil and: [niceFlag]) ifTrue:
 			["lower priority of background OS process"
 			OSProcess accessor nice: 1].
-		st _ SmalltalkImage current.
+		st _ Smalltalk.
 		(SourceFiles at: 2) ifNotNil:
 			["ensure that copying the changes file will always work"
 			st closeSourceFiles.
@@ -13118,6 +14217,17 @@ expectedFailures
 		ifTrue: [#(testFileReadableEvent)]
 		ifFalse: [#(testFileReadableEvent testFileWritableEvent)]! !
 
+!OSPipeTestCase methodsFor: 'private' stamp: 'CAP 22/Dec/2026, 3:24:05 pm (UTC)'!
+drain: aPipe thenClose: anAsyncReader
+	"In Cuis #forkAt: answers nil, so the handlerProc of an AioEventHandler is nil and closing
+	the handler sets its semaphore to nil but does not terminate its process. If the process has
+	not reached its wait yet, it sends #wait to nil. Leave no data to announce, so that it is
+	already waiting."
+
+	aPipe upToEnd.
+	(Delay forMilliseconds: 200) wait. "Allow events to be handled"
+	anAsyncReader close! !
+
 !OSPipeTestCase methodsFor: 'private' stamp: 'dtl 28/Nov/2010, 6:05:00 pm (UTC)'!
 primTestEndOfFileFlag: aSqFileStruct
 	"Answer whether the file represented by aSqFileStruct is at end of file, as determined
@@ -13160,6 +14270,38 @@ writeStuffOnThenClose: aPipe
 					on: Error
 					do: ["Ignore error to avoid a debugger"]]]
 		forkAt: Processor userBackgroundPriority! !
+
+!OSPipeTestCase methodsFor: 'tests' stamp: 'CAP 22/Dec/2026, 3:25:26 pm (UTC)'!
+testAsyncReaderOfAPipeEndAnnouncesThatDataArrived
+
+	"Nothing is announced while the pipe is empty. 'hello' is written on the pipe: its dependents are notified"
+
+	| pipe asyncReader announcement |
+	pipe _ ExternalPipe nonBlockingPipe.
+	[asyncReader _ pipe reader asAsyncFileReadStream.
+	[announcement _ Semaphore new.
+	asyncReader when: #changed: send: #signal to: announcement.
+	(Delay forMilliseconds: 200) wait. "Allow events to be handled"
+	self deny: announcement isSignaled.
+
+	pipe nextPutAll: 'hello'; flush.
+	(Delay forMilliseconds: 200) wait. "Allow events to be handled"
+	self assert: announcement isSignaled]
+		ensure: [self drain: pipe thenClose: asyncReader]]
+			ensure: [pipe close]! !
+
+!OSPipeTestCase methodsFor: 'tests' stamp: 'CAP 22/Dec/2026, 3:25:32 pm (UTC)'!
+testAsyncReaderOfAPipeEndDeliversWhatWasWritten
+
+	"'hello' is written on the pipe: the reader answers 'hello'"
+
+	| pipe asyncReader |
+	pipe _ ExternalPipe nonBlockingPipe.
+	[asyncReader _ pipe reader asAsyncFileReadStream.
+	[pipe nextPutAll: 'hello'; flush.
+	self assert: asyncReader upToEnd equals: 'hello']
+		ensure: [self drain: pipe thenClose: asyncReader]]
+			ensure: [pipe close]! !
 
 !OSPipeTestCase methodsFor: 'tests' stamp: 'dtl 12/Apr/2014, 8:07:00 pm (UTC)'!
 testBlocking
@@ -15228,30 +16370,6 @@ expectedFailures
 					testForkSqueakAndDoThenQuit
 					testHeadlessChild
 					testSpawnTenHeadlessChildren)]! !
-
-!StandardFileStream methodsFor: '*OSProcess-Base' stamp: 'dtl 5/Jun/2006, 10:59:00 am (UTC)'!
-atEndOfFile
-	"Answer whether the receiver is at its end based on the result of
-	the last read operation. This uses feof() to test the underlying file
-	stream status, and can be used as an alternative to #atEnd, which
-	does not properly report end of file status for an OSPipe."
-
-	^ fileID isNil or: [OSProcess accessor isAtEndOfFile: fileID]
-! !
-
-!StandardFileStream methodsFor: '*OSProcess-Base' stamp: 'dtl 13/Jan/2007, 8:44:00 pm (UTC)'!
-fileID
-	"The contents of fileID can and will change after calling this method.
-	The sender should copy the result rather than depending on the result
-	to be immutable."
-
-	^ fileID! !
-
-!StandardFileStream methodsFor: '*OSProcess-Base' stamp: 'dtl 5/Jun/2006, 11:18:00 am (UTC)'!
-isPipe
-
-	^ false
-! !
 AttachableFileStream initialize!
 OSProcessAccessor initialize!
 OSProcess initialize!
