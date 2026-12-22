@@ -1,4 +1,4 @@
-'From Cuis7.11 [latest update: #8452] on 21 December 2026 at 9:10:27 pm'!
+'From Cuis7.11 [latest update: #8452] on 23 December 2026 at 11:13:40 am'!
 'Description OSProcess provides access to operating system functions, including pipes, child process creation, and control of the Squeak VM process.'!
 !provides: 'OSProcess' '1.37.0'!
 !requires: 'Network-Kernel' '1.1.0' '1.*.*'!
@@ -11375,7 +11375,7 @@ tearDown
 		remoteProcess _ nil]
 ! !
 
-!AbstractUnixProcessFileLockingTestCase methodsFor: 'testing' stamp: 'dtl 17/Dec/2016, 8:30:00 pm (UTC)'!
+!AbstractUnixProcessFileLockingTestCase methodsFor: 'testing' stamp: 'CAP 23/Dec/2026, 2:13:36 pm (UTC)'!
 testCooperatingProcesses01
 	"Two cooperating Squeak processes using file region locking to coordinate their
 	writes to a shared file."
@@ -11389,7 +11389,9 @@ testCooperatingProcesses01
 			fileStream position: 100.
 			fileStream nextPutAll: 'THIS '; flush.
 			accessor unlockFile: fileStream from: 100 to: 120.
-			delay wait.
+			"Wait three periods: with one, this image could take the 108 to 120 lock before the
+			parent took its turn with 104 to 120."
+			delay wait; wait; wait.
 			self tryUntil: [(accessor lockFile: fileStream from: 108 to: 120) notNil].
 			fileStream position: 108.
 			fileStream nextPutAll: 'A '; flush.
@@ -11401,7 +11403,9 @@ testCooperatingProcesses01
 			fileStream position: 105.
 			fileStream nextPutAll: 'is '; flush.
 			accessor unlockFile: fileStream from: 104 to: 120.
-			delay wait.
+			"Wait three periods: with one, this image could take the lock before the child and finish,
+			and the child would be terminated before it wrote 'A'."
+			delay wait; wait; wait.
 			self tryUntil: [(accessor lockFile: fileStream from: 108 to: 120) notNil].
 			fileStream position: 110.
 			fileStream nextPutAll: 'test '; flush.
@@ -11487,7 +11491,7 @@ testCooperatingProcesses03
 	self assert: result = 'THIS IS 22TEST 44'
 ! !
 
-!AbstractUnixProcessFileLockingTestCase methodsFor: 'testing' stamp: 'dtl 17/Dec/2016, 8:32:00 pm (UTC)'!
+!AbstractUnixProcessFileLockingTestCase methodsFor: 'testing' stamp: 'CAP 22/Dec/2026, 11:00:47 pm (UTC)'!
 testCooperatingProcesses04
 	"Two cooperating Squeak processes using file region locking to coordinate their
 	writes to a shared file."
@@ -11502,7 +11506,12 @@ testCooperatingProcesses04
 			fileStream position: 100.
 			fileStream nextPutAll: 'THIS 11111111111111111111111'; flush.
 			accessor unlockFile: fileStream from: 100 to: 120.
-			delay wait.
+			"Wait three periods so that the parent image takes the 104 to 120 lock first and writes 'IS'.
+			This used to be a single period (delay wait). The parent retries its lock with that same
+			period, so this image could take the 108 to 120 lock before the parent got the 104 to 120
+			one and write 'A' first; the parent then overwrote it with 'IS 222...', and the file was
+			left with 'THIS IS 22TEST 44' instead of 'THIS IS A TEST 44'."
+			delay wait; wait; wait.
 			self tryUntil: [(accessor lockFile: fileStream from: 108 to: 120) notNil].
 			delay wait.
 			fileStream position: 108.
@@ -11516,7 +11525,12 @@ testCooperatingProcesses04
 			fileStream position: 105.
 			fileStream nextPutAll: 'IS 2222222222222222222222222'; flush.
 			accessor unlockFile: fileStream from: 104 to: 120.
-			delay wait.
+			"Wait three periods so that the child image takes the 108 to 120 lock first and writes 'A'.
+			This used to be a single period (delay wait). Both images retry the lock with that same
+			period, so this image could take the lock before the child, write 'TEST' and finish;
+			#doRemote:doLocal: then terminated the child before it wrote 'A', and the file was left
+			with 'THIS IS 22TEST 44' instead of 'THIS IS A TEST 44'."
+			delay wait; wait; wait.
 			self tryUntil: [(accessor lockFile: fileStream from: 108 to: 120) notNil].
 			fileStream position: 110.
 			fileStream nextPutAll: 'TEST 4444444444444444444444; flush'.
@@ -11528,7 +11542,7 @@ testCooperatingProcesses04
 	self assert: result = 'THIS IS A TEST 44'
 ! !
 
-!AbstractUnixProcessFileLockingTestCase methodsFor: 'testing' stamp: 'dtl 17/Dec/2016, 10:05:00 pm (UTC)'!
+!AbstractUnixProcessFileLockingTestCase methodsFor: 'testing' stamp: 'CAP 23/Dec/2026, 2:13:36 pm (UTC)'!
 testCooperatingProcesses05
 	"Two cooperating Squeak processes using file region locking to coordinate their
 	writes to a shared file."
@@ -11547,7 +11561,9 @@ testCooperatingProcesses05
 			OSProcess thisOSProcess stdOut nextPutAll: 'remote squeak releasing lock on 100 to 120'; nextPut: Character lf; flush.
 			accessor unlockFile: fileStream from: 100 to: 120.
 			OSProcess thisOSProcess stdOut nextPutAll: 'remote squeak lock released on 100 to 120'; nextPut: Character lf; flush.
-			delay wait.
+			"Wait three periods: with one, this image could take the 108 to 120 lock before the
+			parent took its turn with 104 to 120."
+			delay wait; wait; wait.
 			OSProcess thisOSProcess stdOut nextPutAll: 'remote squeak requesting lock on 108 to: 120'; nextPut: Character lf; flush.
 			self tryUntil: [(accessor lockFile: fileStream from: 108 to: 120) notNil].
 			OSProcess thisOSProcess stdOut nextPutAll: 'remote squeak lock acquired on 108 to: 120'; nextPut: Character lf; flush.
@@ -11568,7 +11584,9 @@ testCooperatingProcesses05
 			OSProcess thisOSProcess stdOut nextPutAll: 'local squeak releasing lock on 104 to: 120'; nextPut: Character lf; flush.
 			accessor unlockFile: fileStream from: 104 to: 120.
 			OSProcess thisOSProcess stdOut nextPutAll: 'local squeak lock released on 104 to: 120'; nextPut: Character lf; flush.
-			delay wait.
+			"Wait three periods: with one, this image could take the lock before the child and finish,
+			and the child would be terminated before it wrote 'A'."
+			delay wait; wait; wait.
 			OSProcess thisOSProcess stdOut nextPutAll: 'local squeak requesting lock on 108 to: 120'; nextPut: Character lf; flush.
 			self tryUntil: [(accessor lockFile: fileStream from: 108 to: 120) notNil].
 			OSProcess thisOSProcess stdOut nextPutAll: 'local squeak lock acquired on 108 to: 120'; nextPut: Character lf; flush.
