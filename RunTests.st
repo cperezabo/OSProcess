@@ -8,7 +8,10 @@
 			stdout newLine ] ].
 	[
 		Feature require: 'OSProcess'.
-		result := (TestSuite forSystemCategoryNamed: 'OSProcess-Tests' using: SystemOrganization) run.
+		"A file that does not exist opens a menu and waits for the user. Without a user, make it an error of the test."
+		result := [ (TestSuite forSystemCategoryNamed: 'OSProcess-Tests' using: SystemOrganization) run ]
+			on: FileDoesNotExistException
+			do: [ :missingFile | missingFile resignalAs: (UnhandledError new exception: missingFile) ].
 		stdout nextPutAll: result printString; newLine.
 		printAll value: 'Unexpected error' value: result unexpectedErrors.
 		printAll value: 'Unexpected failure' value: result unexpectedFailures.
