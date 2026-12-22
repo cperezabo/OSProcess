@@ -1,4 +1,4 @@
-'From Cuis7.11 [latest update: #8452] on 22 December 2026 at 12:37:31 pm'!
+'From Cuis7.11 [latest update: #8452] on 23 December 2026 at 11:37:37 am'!
 'Description OSProcess provides access to operating system functions, including pipes, child process creation, and control of the Squeak VM process.'!
 !provides: 'OSProcess' '1.37.0'!
 !requires: 'Network-Kernel' '1.1.0' '1.*.*'!
@@ -12410,38 +12410,70 @@ quitImage
 	OSProcess snapshot: false andQuit: true
 ! !
 
-!AbstractUnixProcessFileLockingTestCase methodsFor: 'failures' stamp: 'eem 27/Mar/2014, 3:28:00 pm (UTC)'!
+!AbstractUnixProcessFileLockingTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
 expectedFailures
+
+	OSProcess isWindows ifTrue: [^self expectedFailuresOnWindows].
 	^UnixOSProcessAccessor basicNew safeToForkSqueak
 		ifTrue: [#()]
-		ifFalse: [#(	testCooperatingProcesses01
-					testCooperatingProcesses02
-					testCooperatingProcesses03
-					testCooperatingProcesses04
-					testCooperatingProcesses05
-					testFailFileLockOnLockedFile
-					testFailLockOnLockedOverlappedRegion
-					testFailLockOnLockedRegion
-					testFailLockOnLockedSupersetRegion
-					testFailRegionLockOnLockedFile
-					testLockEntireFileForWrite01
-					testLockEntireFileForWrite02
-					testLockEntireFileForWrite03
-					testLockEntireFileForWrite04
-					testLockEntireFileForWrite05
-					testLockEntireFileForWrite06
-					testLockRegionForRead01
-					testLockRegionForRead02
-					testLockRegionForWrite01
-					testLockRegionForWrite02
-					testLockRegionForWrite03
-					testLockRegionForWrite04
-					testLockRegionForWrite05
-					testLockRegionForWrite06
-					testLockRegionForWrite07
-					testLockRegionForWrite08
-					testNoFailLockOnAdjacentLockedRegions
-					testNoFailLockOnDifferentLockedRegion)]! !
+		ifFalse: [self selectorsOfTestsThatForkSqueak]! !
+
+!AbstractUnixProcessFileLockingTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
+expectedFailuresOnWindows
+
+	^	"Windows has no fork(), and WindowsProcess does not implement forkHeadlessSqueak, which
+		starts the image that competes for the locks."
+		self selectorsOfTestsThatForkSqueak ,
+
+		"WindowsOSProcessAccessor does not implement the messages that lock and unlock a file."
+		#(	testLockFileIfFail
+			testLockFileRegionIfFail
+			testLockPreviouslyLockedFile
+			testLockPreviouslyLockedFileRegion
+			testUnlockFileIfFail
+			testUnlockFileRegionIfFail
+			testUnlockPreviouslyLockedFile
+			testUnlockPreviouslyLockedFileRegion
+			testWin32LockEmulation01
+			testWin32LockEmulation02
+			testWin32LockEmulation03) ,
+
+		"This test opens for writing the file that setUp has already open for writing. On Windows
+		FilePlugin opens it without sharing it for writing, so the second open fails. If it did not, the
+		test would still need the messages that lock a file."
+		#(testWin32LockEmulation04)! !
+
+!AbstractUnixProcessFileLockingTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
+selectorsOfTestsThatForkSqueak
+
+	^#(	testCooperatingProcesses01
+		testCooperatingProcesses02
+		testCooperatingProcesses03
+		testCooperatingProcesses04
+		testCooperatingProcesses05
+		testFailFileLockOnLockedFile
+		testFailLockOnLockedOverlappedRegion
+		testFailLockOnLockedRegion
+		testFailLockOnLockedSupersetRegion
+		testFailRegionLockOnLockedFile
+		testLockEntireFileForWrite01
+		testLockEntireFileForWrite02
+		testLockEntireFileForWrite03
+		testLockEntireFileForWrite04
+		testLockEntireFileForWrite05
+		testLockEntireFileForWrite06
+		testLockRegionForRead01
+		testLockRegionForRead02
+		testLockRegionForWrite01
+		testLockRegionForWrite02
+		testLockRegionForWrite03
+		testLockRegionForWrite04
+		testLockRegionForWrite05
+		testLockRegionForWrite06
+		testLockRegionForWrite07
+		testLockRegionForWrite08
+		testNoFailLockOnAdjacentLockedRegions
+		testNoFailLockOnDifferentLockedRegion)! !
 
 !AbstractUnixProcessFileLockingTestCase methodsFor: 'initialize' stamp: 'dtl 17/Dec/2016, 9:54:00 pm (UTC)'!
 initialize
@@ -14205,17 +14237,33 @@ testSuspendAioForSocketReadableEvent
 			Smalltalk unregisterExternalObject: sema.
 			(socketHandle isKindOf: Integer) ifTrue: [eventHandler aioDisable: socketHandle]]! !
 
-!AioEventHandlerTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 1:27:06 am (UTC)'!
+!AioEventHandlerTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
 expectedFailures
 	"These tests expect a regular file to be always ready for I/O, as it was when the VM
 	waited for events with select(). The VM now uses epoll on Linux, which rejects regular
 	files, so neither test gets its events. On macOS it uses kqueue, which does not report
 	a regular file as readable when it is positioned at its end, but does report it as writable."
 
+	OSProcess isWindows ifTrue: [^self expectedFailuresOnWindows].
 	OSProcess isUnix ifFalse: [^#()].
 	^OSProcess isUnixMac
 		ifTrue: [#(testFileReadableEvent)]
 		ifFalse: [#(testFileReadableEvent testFileWritableEvent)]! !
+
+!AioEventHandlerTestCase methodsFor: 'failures' stamp: 'CAP 23/Dec/2026, 2:34:59 pm (UTC)'!
+expectedFailuresOnWindows
+
+	^	"The VM for Windows does not include AioPlugin, so its primitives answer nil: there is no
+		module name, no descriptor for a file or a socket, and no event is ever signaled."
+		#(	testEnableHandleAndDisable
+			testFileReadableEvent
+			testFileWritableEvent
+			testHandleForFile
+			testHandleForSocket
+			testPrimAioModuleName
+			testPrimAioModuleVersionString
+			testSocketReadableEvent
+			testSuspendAioForSocketReadableEvent)! !
 
 !OSPipeTestCase methodsFor: 'private' stamp: 'CAP 22/Dec/2026, 3:24:05 pm (UTC)'!
 drain: aPipe thenClose: anAsyncReader
@@ -14548,14 +14596,40 @@ testNonBlockingPeekBufferedPipe
 		ensure: [p close]
 ! !
 
-!OSPipeTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 1:27:06 am (UTC)'!
+!OSPipeTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
 expectedFailures
 	"sqFileAtEnd() in the FilePlugin of the VM reads one character ahead, so on Linux and
 	macOS a pipe whose writer is closed answers that it is at end of file before it is read."
 
+	OSProcess isWindows ifTrue: [^self expectedFailuresOnWindows].
 	^OSProcess isUnix
 		ifTrue: [#(testIsAtEndOfFile)]
 		ifFalse: [#()]! !
+
+!OSPipeTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
+expectedFailuresOnWindows
+
+	^	"FilePlugin rejects the handles that it did not open itself, and Win32OSProcessPlugin does
+		not register those of a pipe with it, so writing on the pipe fails."
+		#(	testAsyncReaderOfAPipeEndDeliversWhatWasWritten
+			testBlocking
+			testBlockingBufferedPipe
+			testBlockingPeek
+			testBlockingPeekBufferedPipe
+			testBufferedUpToEnd
+			testIsAtEndOfFile2
+			testNonBlockingPeek
+			testNonBlockingPeekBufferedPipe) ,
+
+		"Win32OSProcessPlugin does not implement primitiveTestEndOfFileFlag, which tells whether
+		a pipe is at end of file."
+		#(	testIsAtEndOfFile
+			testNonBlocking
+			testNonBlockingBufferedPipe) ,
+
+		"The VM for Windows does not include AioPlugin. PseudoAioEventHandler replaces it, and
+		announces data periodically even if the pipe is empty."
+		#(testAsyncReaderOfAPipeEndAnnouncesThatDataArrived)! !
 
 !ResettableBufferStreamTest methodsFor: 'tests' stamp: 'dtl 23/Jul/2023, 3:15:00 pm (UTC)'!
 testReadWrite
@@ -15678,6 +15752,77 @@ testPrimGetChildExitStatus
 	self should: [stat isNil]
 ! !
 
+!UnixProcessAccessorTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
+expectedFailures
+
+	^OSProcess isWindows
+		ifTrue: [self expectedFailuresOnWindows]
+		ifFalse: [#()]! !
+
+!UnixProcessAccessorTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:31:33 pm (UTC)'!
+expectedFailuresOnWindows
+
+	^	"WindowsOSProcessAccessor does not implement the part of the protocol of
+		UnixOSProcessAccessor that these tests exercise."
+		#(	testArgsAsFlatArrayAndOffsets
+			testChDir
+			testEnvAsFlatArrayAndOffsets
+			testEnvironmentAt
+			testEnvironmentAtPut
+			testEnvironmentAtPut1
+			testEnvironmentAtPut2
+			testFileProtectionMask
+			testFileStat
+			testGetStdErrHandle
+			testGetStdInHandle
+			testGetStdOutHandle
+			testIsExecutableForUserInGroup
+			testIsLockableFile
+			testIsReadable
+			testIsReadableForUserInGroup
+			testIsWritable
+			testIsWritableForUserInGroup
+			testLockFile
+			testOSFileLockLock
+			testOSFileLockTest
+			testOSFileLockUnlock
+			testOSFileRegionLockLock
+			testOSFileRegionLockTest
+			testOSFileRegionLockUnlock
+			testPrimArgumentAt
+			testPrimErrorMessageAt
+			testPrimGetChildExitStatus
+			testPrimGetEGid
+			testPrimGetEUid
+			testPrimGetGid
+			testPrimGetPPid
+			testPrimGetUid
+			testPrimUnsetEnv
+			testRealpath
+			testSignalNumbers
+			testUnixFileNumber
+			testUnlockFileUnixCompatible
+			testUnlockFileWin32Compatible) ,
+
+		"These tests write in /tmp. When it does not exist, Cuis cannot create it on Windows, because
+		the root of a path without a drive has no parent and is not one of the drives. With a /tmp they
+		would still need primUnixFileNumber: and primDup:to:, which WindowsOSProcessAccessor does
+		not implement."
+		#(	testDupTo
+			testRedirectStdOutTo) ,
+
+		"WindowsOSProcessAccessor>>isExecutable: answers true for any file."
+		#(testIsExecutable) ,
+
+		"FilePlugin rejects the handles that it did not open itself, and Win32OSProcessPlugin does
+		not register those of a pipe with it, so both ends of a new pipe answer that they are closed."
+		#(testMakePipeHandles) ,
+
+		"WindowsOSProcessAccessor>>primCommand:, the primitive that runs a command, answers nil in the
+		VM for Windows for every command tried, cmd /c exit 0 among them, so no process is started.
+		The cause inside the VM has not been determined."
+		#(testPrimForkAndExec)! !
+
 !UnixProcessFileLockTestCase methodsFor: 'asserting' stamp: 'jf 22/Feb/2004, 11:07:00 pm (UTC)'!
 assertLock: lock1 lock: lock2 conflicts: aBoolean
 	self assert: (lock1 conflictsWith: lock2) = aBoolean.
@@ -15878,23 +16023,55 @@ testSupersetSharedRegionWithSharedRegion
 		lock: (self regionLockFrom: 20 to: 30 exclusive: false)
 		conflicts: false! !
 
-!UnixProcessTestCase methodsFor: 'failures' stamp: 'eem 27/Mar/2014, 3:29:00 pm (UTC)'!
+!UnixProcessTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
 expectedFailures
+
+	OSProcess isWindows ifTrue: [^self expectedFailuresOnWindows].
 	^UnixOSProcessAccessor basicNew safeToForkSqueak
 		ifTrue: [#()]
-		ifFalse: [#(	testClassForkHeadlessSqueakAndDo
-					testClassForkHeadlessSqueakAndDoThenQuit
-					testClassForkSqueak
-					testClassForkSqueakAndDo
-					testClassForkSqueakAndDoThenQuit
-					testEightLeafSqueakTree
-					testForkHeadlessSqueakAndDo
-					testForkHeadlessSqueakAndDoThenQuit
-					testForkSqueak
-					testForkSqueakAndDo
-					testForkSqueakAndDoThenQuit
-					testHeadlessChild
-					testSpawnTenHeadlessChildren)]! !
+		ifFalse: [self selectorsOfTestsThatForkSqueak]! !
+
+!UnixProcessTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:31:33 pm (UTC)'!
+expectedFailuresOnWindows
+
+	^	"Windows has no fork(), and WindowsProcess does not implement the messages that fork the image."
+		self selectorsOfTestsThatForkSqueak ,
+
+		"WindowsProcess does not implement forkJob:arguments:environment:descriptors:, which runs a
+		program with the given streams. testRunCommand fails before that, because it writes in /tmp:
+		when it does not exist, Cuis cannot create it on Windows, because the root of a path without
+		a drive has no parent and is not one of the drives."
+		#(	testPipeLine
+			testRunCommand) ,
+
+		"ExternalWindowsOSProcess does not implement exitCode."
+		#(testExitCode) ,
+
+		"FilePlugin rejects the handles that it did not open itself, and Win32OSProcessPlugin does
+		not register those of a pipe with it, so writing on the pipe fails."
+		#(testPipe) ,
+
+		"These tests open /etc/hosts, which does not exist on Windows. With that file they would still
+		need forkJob:arguments:environment:descriptors:, which WindowsProcess does not implement."
+		#(	testCatAFile
+			testCatFromFileToFiles)! !
+
+!UnixProcessTestCase methodsFor: 'failures' stamp: 'CAP 22/Dec/2026, 11:22:59 pm (UTC)'!
+selectorsOfTestsThatForkSqueak
+
+	^#(	testClassForkHeadlessSqueakAndDo
+		testClassForkHeadlessSqueakAndDoThenQuit
+		testClassForkSqueak
+		testClassForkSqueakAndDo
+		testClassForkSqueakAndDoThenQuit
+		testEightLeafSqueakTree
+		testForkHeadlessSqueakAndDo
+		testForkHeadlessSqueakAndDoThenQuit
+		testForkSqueak
+		testForkSqueakAndDo
+		testForkSqueakAndDoThenQuit
+		testHeadlessChild
+		testSpawnTenHeadlessChildren)! !
 
 !UnixProcessTestCase methodsFor: 'private' stamp: 'dtl 9/Feb/2019, 3:03:00 am (UTC)'!
 numberOfOpenFiles
