@@ -1,3 +1,5 @@
+[![GitHub Actions CI](https://github.com/Cuis-Smalltalk/OSProcess/actions/workflows/ci.yml/badge.svg)](https://github.com/Cuis-Smalltalk/OSProcess/actions/workflows/ci.yml)
+
 Cuis-Smalltalk-OSProcess
 ========================
 
